@@ -49,6 +49,7 @@
       <div class="viewbar">
         <div class="segmented" id="views" aria-label="檢視方式">
           <button type="button" data-view="for-you" aria-pressed="true">為你</button>
+          <button type="button" data-view="advance" aria-pressed="false">提早安排</button>
           <button type="button" data-view="weekend" aria-pressed="false">週末</button>
           <button type="button" data-view="all" aria-pressed="false">全部</button>
           <button type="button" data-view="saved" aria-pressed="false">
@@ -143,6 +144,7 @@
         </div>
       </div>
       <p class="status-message" id="save-status" role="status" aria-live="polite" hidden></p>
+      <p class="event-card__notice" id="advance-note" hidden>近期開賣、報名截止優先，再看未來活動。請確認購票資格與即時票況；日程顯示的是活動日期。</p>
       <div class="event-list" id="event-list" aria-live="polite"></div>
       <div class="empty" id="empty" hidden>
         <p>這個組合暫時沒有活動。</p>

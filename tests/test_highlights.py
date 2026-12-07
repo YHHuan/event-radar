@@ -50,7 +50,8 @@ class HighlightTests(unittest.TestCase):
         self.assertTrue(public["watchlist"])
 
     def test_reviewed_corrections_override_stale_database_row(self):
-        stale = copy.deepcopy(highlights.selected_events()[0])
+        stale = copy.deepcopy(next(item for item in highlights.selected_events()
+                                   if item["dedupe_key"] == "selected-jazz-taipei-2026"))
         stale.pop("_selection")
         stale["dedupe_key"] = "old-database-id"
         stale["title"] = "Old event title"
@@ -102,7 +103,8 @@ class HighlightTests(unittest.TestCase):
             conn.close()
 
     def test_future_performance_rescues_historical_first_start(self):
-        event = copy.deepcopy(highlights.selected_events()[0])
+        event = copy.deepcopy(next(item for item in highlights.selected_events()
+                                   if item["dedupe_key"] == "selected-jazz-taipei-2026"))
         event.pop("_selection")
         event["first_start"] = "2026-01-01"
         result = analyze_event(event, today=TODAY)

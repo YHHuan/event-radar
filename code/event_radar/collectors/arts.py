@@ -221,9 +221,12 @@ def opentix_detail(html, source, url, today):
         booking["status"] = "sold_out"
     if starts:
         booking["sale_start"] = min(starts)
+    # Upstream previews can cut a UTF-16 pair in half. Keep valid Unicode and
+    # replace the broken character so one description cannot reject the feed.
+    description = (first.get("description") or "").encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
     # AggregateOffer InStock is not a live seats guarantee; do not publish it.
     result = make(source, title, url, perfs, today, lens, image=first.get("image", ""),
-                description=clean_text(Document(first.get("description", "")).root.text()),
+                description=clean_text(Document(description).root.text()),
                 note="依公開場次與公告開賣日整理；即時票況、折扣資格請確認售票頁。", booking=booking)
     if result:
         # A catalog is discovery, not a hand-picked endorsement of every listing.

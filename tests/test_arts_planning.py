@@ -21,6 +21,17 @@ def event(identifier="film", start="2027-01-01", end="", score=76, info=None):
 
 
 class ArtsTests(unittest.TestCase):
+    def test_opentix_truncated_unicode_preview_does_not_reject_valid_sessions(self):
+        original = {"@type": "Event", "name": "跨年音樂會", "startDate": "2027-01-01T19:30:00",
+                    "location": {"name": "音樂廳", "address": {"addressLocality": "臺北市"}},
+                    "description": "<p>中文 𠮷 🎵 𝐅 音樂</p>結尾\ud835"}
+        html = '<script type="application/ld+json">' + json.dumps(original) + '</script>'
+        row = arts.opentix_detail(html, source("opentix_planning"), "https://www.opentix.life/event/1", TODAY)
+        self.assertEqual(row["description_clean"], "中文 𠮷 🎵 𝐅 音樂 結尾\ufffd")
+        self.assertEqual(row["performances"][0]["start_time"], "2027-01-01T19:30:00")
+        # The cache/SQLite boundary previously rejected every event in this feed.
+        self.assertIn("中文".encode(), json.dumps([row], ensure_ascii=False).encode("utf-8"))
+
     def test_museum_ranges_include_ongoing_and_exclude_expired_and_undated(self):
         html = '''<a href="/ExhibitionDetail?PKNO=1"><h2>現正展覽</h2>2026.10.01 - 2027.2.3</a>
           <a href="/ExhibitionDetail?PKNO=2"><h2>舊展</h2>2026.1.1 - 2026.9.1</a>
@@ -88,6 +99,33 @@ window.FESTIVAL_MONTH_NUM = 11;'''
 
 
 class PlanningTests(unittest.TestCase):
+    def test_upcoming_sale_precedes_later_early_bird_deadline(self):
+        info = {"status": "announced", "checked_on": "2026-12-07", "sale_start": "2026-12-09T12:00:00+08:00",
+                "early_bird_end": "2026-12-20T12:00:00+08:00", "sale_label": "一般預售開賣"}
+        text, stamp = booking.action(info, date(2026, 12, 7), now=datetime(2026, 12, 7, 14))
+        self.assertEqual(stamp, info["sale_start"])
+        self.assertIn("一般預售", text)
+        text, stamp = booking.action(info, date(2026, 12, 9), now=datetime(2026, 12, 9, 13))
+        self.assertEqual(stamp, info["early_bird_end"])
+        self.assertIn("早鳥截止", text)
+
+    def test_megaport_general_sale_is_urgent_before_march_and_keeps_eligibility(self):
+        from event_radar.highlights import selected_events
+        selected = next(e for e in selected_events() if e["dedupe_key"] == "selected-megaport-2027")
+        with patch.object(site, "selected_events", return_value=[selected]), patch.object(site, "cached_events", return_value=[]), patch.object(site, "_load_candidates", return_value=[]):
+            row = site.snapshot(today=date(2026, 12, 7))["events"][0]
+        self.assertEqual((row["firstStart"], row["lastEnd"]), ("2027-03-20", "2027-03-21"))
+        self.assertEqual(row["booking"]["sale_start"], "2026-12-09T12:00:00+08:00")
+        self.assertIn("一般預售", row["booking"]["sale_label"])
+        self.assertIn("大港人×CUBE", row["registrationNote"])
+        plan = recommendations.select([event("generic-future", score=99), row], today=date(2026, 12, 7), now=datetime(2026, 12, 7, 14))
+        self.assertEqual(plan["advance"][0]["id"], row["id"])
+        self.assertTrue(plan["advance"][0]["bookingUrgent"])
+        self.assertIn("一般預售", plan["advance"][0]["bookingReminder"])
+        later = recommendations.select([row], today=date(2026, 12, 9), now=datetime(2026, 12, 9, 13))
+        self.assertFalse(later["advance"][0]["bookingUrgent"])
+        self.assertIn("票況請查", later["advance"][0]["bookingReminder"])
+
     def test_ongoing_and_later_performances_survive_old_first_start(self):
         series = event("series", "2026-01-01")
         series["performances"].append({"start": "2026-11-21T19:00:00", "end": "", "venue": "劇場"})

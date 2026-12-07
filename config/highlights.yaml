@@ -2,6 +2,28 @@
 # Date-only values intentionally omit unannounced start times.
 # Race registration is separate from race day; no live availability is implied.
 events:
+  - id: megaport-2027
+    title: "2027 大港開唱 MEGAPORT FESTIVAL"
+    lens: music_festival
+    organizer: "出日音樂"
+    source_name: "大港開唱官方售票頁"
+    source_url: "https://tixcraft.com/activity/detail/27_megaport"
+    checked_on: "2026-12-07"
+    city: "高雄市"
+    start_time: "2027-03-20"
+    end_time: "2027-03-21"
+    venue: "高雄駁二藝術特區"
+    selection_reason: "港邊的雙日音樂祭；演出在三月，十二月已分階段開賣，適合先安排購票與交通。"
+    registration_note: "12/7 12:00 大港人×CUBE卡友優先購、15:00 國泰大樹套票；12/8 12:00 大港人優先購；12/9 12:00 一般預售。優先購需符合官方資格，大港人登記須於12/3 23:59前完成；全實名制，票況請查拓元。"
+    price: "一般預售雙日 NT$4,800／單日 NT$3,200；票種與資格依售票頁"
+    tags: [音樂祭, 獨立音樂, 多舞台, 戶外]
+    booking:
+      status: announced
+      url: "https://tixcraft.com/activity/detail/27_megaport"
+      checked_on: "2026-12-07"
+      sale_start: "2026-12-09T12:00:00+08:00"
+      sale_label: "一般預售開賣"
+      note: "一般預售與會員、卡友優先購分開；公告開賣時間不代表仍有票。"
   - id: jazz-taipei-2026
     title: "2026臺北爵士音樂節｜Jazz Right 北流主舞台"
     lens: music_festival
