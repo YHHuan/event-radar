@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from . import booking, db
 from .config import PROJECT_ROOT, taste
+from .exhibitions import descriptor as exhibition_descriptor
 from .highlights import public_watchlist, selected_events
 from .schedules import reviewed_schedules, with_reviewed_schedule
 from .source_network import cached_events, managed_source_names, public_sources
@@ -65,6 +66,7 @@ def _load_candidates(today: date, horizon_days: int) -> list[dict]:
         ).fetchall()
         ids = [row["event_id"] for row in event_rows]
         performances: dict[int, list[dict]] = {event_id: [] for event_id in ids}
+        aliases: dict[int, list[str]] = {event_id: [] for event_id in ids}
         if ids:
             placeholders = ",".join("?" for _ in ids)
             perf_rows = conn.execute(
@@ -75,6 +77,8 @@ def _load_candidates(today: date, horizon_days: int) -> list[dict]:
             ).fetchall()
             for row in perf_rows:
                 performances[row["event_id"]].append(dict(row))
+            for row in conn.execute(f"SELECT event_id,alias_key FROM event_aliases WHERE event_id IN ({placeholders})", ids):
+                aliases[row["event_id"]].append(row["alias_key"])
 
     out: list[dict] = []
     for row in event_rows:
@@ -82,6 +86,7 @@ def _load_candidates(today: date, horizon_days: int) -> list[dict]:
         item["tags"] = _json_list(item.get("tags"))
         item["noise_flags"] = _json_list(item.get("noise_flags"))
         item["performances"] = performances.get(item["event_id"], [])
+        item["aliases"] = sorted(aliases.get(item["event_id"], []))
         out.append(item)
     return out
 
@@ -155,7 +160,9 @@ def snapshot(*, today: date | None = None, horizon_days: int = 120, max_events: 
         title = (event.get("title") or "").strip()
         city = event.get("city") or "地點待確認"
         first = performances[0]
-        dedupe = ("".join(title.casefold().split()), first["start"][:10], city)
+        exhibition = exhibition_descriptor(event)
+        dedupe = (("exhibition", event.get("dedupe_key")) if exhibition else
+                  ("".join(title.casefold().split()), first["start"][:10], city))
         if dedupe in seen:
             continue
         seen.add(dedupe)
@@ -169,6 +176,7 @@ def snapshot(*, today: date | None = None, horizon_days: int = 120, max_events: 
         prepared.append(
             {
                 "id": event.get("dedupe_key") or f"event-{event['event_id']}",
+                "aliases": event.get("aliases", []),
                 "title": title,
                 "organizer": (event.get("organizer") or "").strip(),
                 "category": event.get("category") or "活動",
@@ -183,7 +191,8 @@ def snapshot(*, today: date | None = None, horizon_days: int = 120, max_events: 
                 "ongoing": first["start"][:10] < today.isoformat(),
                 "checkedOn": event.get("_schedule_checked_on") or selection.get("checked_on", ""),
                 "automatic": bool(selection.get("automatic")),
-                "sharedSourceUrl": bool(selection.get("shared_url")),
+                # A museum's general ticket page is not an exhibition identity.
+                "sharedSourceUrl": bool(selection.get("shared_url") or exhibition),
                 "registrationNote": selection.get("registration_note", ""),
                 "booking": booking.public(event),
                 "venue": first["venue"],

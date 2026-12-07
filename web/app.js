@@ -98,6 +98,7 @@ function announce(message, kind = "ok") {
 function favoriteSnapshot(event, savedAt = new Date().toISOString()) {
   return {
     id: event.id,
+    aliases: Array.isArray(event.aliases) ? [...event.aliases] : [],
     title: event.title || "已收藏活動",
     organizer: event.organizer || "",
     category: event.category || "活動",
@@ -154,8 +155,19 @@ function dayDistance(left, right) {
   return a && b ? Math.abs(Math.round((a - b) / 86400000)) : 9999;
 }
 
+function hasEventId(event, id) {
+  return event.id === id || (Array.isArray(event.aliases) && event.aliases.includes(id));
+}
+
+function compatibleSavedRange(event, record) {
+  if (!event.sharedSourceUrl && !record.sharedSourceUrl) return true;
+  return eventPerformances(event).some((current) => eventPerformances(record).some((old) =>
+    current.start.slice(0, 10) <= (old.end || old.start).slice(0, 10)
+    && old.start.slice(0, 10) <= (current.end || current.start).slice(0, 10)));
+}
+
 function findCurrentFavorite(record, events) {
-  const exact = events.find((event) => event.id === record.id);
+  const exact = events.find((event) => hasEventId(event, record.id));
   if (exact) return exact;
   const savedUrl = canonicalUrl(record.url);
   if (savedUrl && !record.sharedSourceUrl) {
@@ -167,9 +179,12 @@ function findCurrentFavorite(record, events) {
   const title = identityText(record.title);
   const city = identityText(record.city);
   if (!title) return null;
-  return events.find((event) => identityText(event.title) === title
+  const byTitle = events.filter((event) => identityText(event.title) === title
     && identityText(event.city) === city
-    && dayDistance(event.firstStart, record.firstStart) <= 120) || null;
+    && (!record.venue || identityText(event.venue) === identityText(record.venue))
+    && compatibleSavedRange(event, record)
+    && dayDistance(event.firstStart, record.firstStart) <= 120);
+  return byTitle.length === 1 ? byTitle[0] : null;
 }
 
 function reconcileSaved(events) {
@@ -183,7 +198,7 @@ function reconcileSaved(events) {
     }
   });
   state.legacySaved.forEach((id) => {
-    const current = events.find((event) => event.id === id);
+    const current = events.find((event) => hasEventId(event, id));
     if (current) reconciled.set(current.id, favoriteSnapshot(current));
   });
   return reconciled;
@@ -194,7 +209,7 @@ function importSharedFavorites(events) {
   const next = new Map(state.saved);
   let imported = 0;
   state.pendingSavedIds.forEach((id) => {
-    const current = events.find((event) => event.id === id);
+    const current = events.find((event) => hasEventId(event, id));
     if (current && !next.has(current.id)) {
       next.set(current.id, favoriteSnapshot(current));
       imported += 1;
@@ -363,7 +378,7 @@ function filteredEvents() {
     ]).values()]
     : state.events;
   const result = candidates.filter((event) => {
-    if (state.hidden.has(event.id)) return false;
+    if ([...state.hidden].some((id) => hasEventId(event, id))) return false;
     if (state.view === "saved" && !state.saved.has(event.id)) return false;
     if (state.view === "for-you" && !["pick", "strong"].includes(event.tier)) return false;
     if (!matchingPerformances(event).length) return false;

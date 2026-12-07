@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS events (
     subcategory         TEXT,
     description_clean   TEXT,
     source_name         TEXT,
+    source_uid          TEXT,
     source_url          TEXT,
     ticket_url          TEXT,
     image_url           TEXT,
@@ -95,6 +96,11 @@ CREATE TABLE IF NOT EXISTS inbox (
     note       TEXT
 );
 
+CREATE TABLE IF NOT EXISTS event_aliases (
+    alias_key TEXT PRIMARY KEY,
+    event_id INTEGER NOT NULL REFERENCES events(event_id) ON DELETE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_firststart ON events(first_start);
 CREATE INDEX IF NOT EXISTS idx_events_decision ON events(rule_decision);
 CREATE INDEX IF NOT EXISTS idx_events_scored ON events(personal_match_score);
@@ -122,7 +128,12 @@ def connect():
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        if "source_uid" not in {row[1] for row in conn.execute("PRAGMA table_info(events)")}:
+            conn.execute("ALTER TABLE events ADD COLUMN source_uid TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_event_source_uid ON events(source_name,source_uid)")
         _backfill_event_sources(conn)
+        from .exhibitions import merge_legacy
+        merge_legacy(conn)
         _migrate_dedupe_keys(conn)
 
 
@@ -150,6 +161,9 @@ def _migrate_dedupe_keys(conn: sqlite3.Connection) -> None:
     from collections import defaultdict
 
     from .dedupe import dedupe_key
+    from .exhibitions import stable_ids
+
+    exhibition_ids = stable_ids(conn)
 
     rows = conn.execute(
         "SELECT event_id, dedupe_key, title, first_start, city, n_performances, "
@@ -157,6 +171,8 @@ def _migrate_dedupe_keys(conn: sqlite3.Connection) -> None:
     ).fetchall()
     groups: dict[str, list] = defaultdict(list)
     for r in rows:
+        if r["event_id"] in exhibition_ids:
+            continue
         k = dedupe_key(r["title"], r["first_start"], r["city"], r["n_performances"] or 1)
         if k:
             groups[k].append(r)
@@ -216,6 +232,8 @@ def _migrate_dedupe_keys(conn: sqlite3.Connection) -> None:
 
 def upsert_event(conn: sqlite3.Connection, ev: dict) -> int:
     """ev: normalized event dict (含 performances list)。回傳 event_id。"""
+    from .exhibitions import prepare_upsert
+    continuous = prepare_upsert(conn, ev)
     perfs = ev.get("performances", [])
     starts = sorted(p["start_time"] for p in perfs if p.get("start_time"))
     first_start = starts[0] if starts else ev.get("first_start")
@@ -229,6 +247,7 @@ def upsert_event(conn: sqlite3.Connection, ev: dict) -> int:
         subcategory=ev.get("subcategory"),
         description_clean=ev.get("description_clean"),
         source_name=ev.get("source_name"),
+        source_uid=ev.get("source_uid") or ev.get("uid"),
         source_url=ev.get("source_url"),
         ticket_url=ev.get("ticket_url"),
         image_url=ev.get("image_url"),
@@ -257,6 +276,7 @@ def upsert_event(conn: sqlite3.Connection, ev: dict) -> int:
             subcategory = COALESCE(events.subcategory, excluded.subcategory),
             description_clean = COALESCE(events.description_clean, excluded.description_clean),
             source_name = COALESCE(events.source_name, excluded.source_name),
+            source_uid = COALESCE(excluded.source_uid, events.source_uid),
             source_url = COALESCE(events.source_url, excluded.source_url),
             ticket_url = COALESCE(events.ticket_url, excluded.ticket_url),
             image_url = COALESCE(events.image_url, excluded.image_url),
@@ -290,6 +310,12 @@ def upsert_event(conn: sqlite3.Connection, ev: dict) -> int:
         "SELECT event_id, tags FROM events WHERE dedupe_key=?", (ev["dedupe_key"],)
     ).fetchone()
     event_id = row["event_id"]
+    if continuous:
+        # Latest literal availability replaces the old range. Accumulating the
+        # rolling starts as performances would just move the duplicates inside a card.
+        conn.execute("DELETE FROM performances WHERE event_id=?", (event_id,))
+        conn.execute("UPDATE events SET first_start=?,last_start=?,title=?,description_clean=? WHERE event_id=?",
+                     (first_start, last_start, ev.get("title"), ev.get("description_clean"), event_id))
 
     # 💳 信用卡標記一定併入(不受 tags COALESCE 影響;已被 Claude 打 tag 的活動也要保留卡別)
     card_tags = [t for t in ev.get("tags", []) if t.startswith("💳")]

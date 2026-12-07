@@ -81,6 +81,7 @@ class HighlightTests(unittest.TestCase):
         conn.executescript("""
             CREATE TABLE events (event_id INTEGER, status TEXT, first_start TEXT);
             CREATE TABLE performances (event_id INTEGER, start_time TEXT, end_time TEXT);
+            CREATE TABLE event_aliases (alias_key TEXT, event_id INTEGER);
             INSERT INTO events VALUES (1,'active','2026-09-01'),(2,'active','2026-10-01'),
               (3,'active','2026-01-01'),(4,'active','2027-09-01');
             INSERT INTO performances VALUES
