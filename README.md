@@ -150,6 +150,14 @@ It respects local hidden feedback and can take explicit private interest keyword
 Website hearts still stay in each browser; no cross-device collection or automatic
 preference inference has been enabled by this change.
 
+The public **提早安排** view also puts verified upcoming sales and registration
+deadlines ahead of generic future events. It opens the full date horizon so a
+ticket launch this week is visible even when the festival is months away. The
+reviewed 2027 Megaport entry separates general sale from member/cardholder
+eligibility; booking check dates never refresh automatically. After a sale time
+passes, the site asks readers to check inventory rather than claiming tickets
+remain. Calendar exports continue to use the event dates, not the ticket launch.
+
 Discovery snapshots live in `discovery_snapshots` in the existing SQLite database.
 Successful refreshes replace a source's previous set, including an empty future
 calendar. Failures keep the last success for at most seven days and show the failure

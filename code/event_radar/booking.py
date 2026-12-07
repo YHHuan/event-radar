@@ -33,7 +33,7 @@ def public(event):
     if not value:
         return {}
     validate(value)
-    return {key: value[key] for key in ("status", "url", "checked_on", "sale_start",
+    return {key: value[key] for key in ("status", "url", "checked_on", "sale_start", "sale_label",
                                        "early_bird_end", "registration_end", "note") if key in value}
 
 
@@ -65,14 +65,14 @@ def action(value, today, *, now=None):
             dt = local(value[key])
             if dt.date() >= today and (now is None or len(value[key]) == 10 or dt >= now):
                 deadlines.append((value[key], label))
+    start = value.get("sale_start")
+    if start and (local(start).date() > today or (now and len(start) > 10 and local(start) > now)):
+        deadlines.append((start, value.get("sale_label") or "開賣"))
     if not fresh:
         return "購票資訊需重新確認（上次核對 " + checked.isoformat() + "）", None
     if deadlines:
-        stamp, label = min(deadlines)
+        stamp, label = min(deadlines, key=lambda item: local(item[0]))
         return label + " " + stamp.replace("T", " "), stamp
-    start = value.get("sale_start")
-    if start and (local(start).date() > today or (now and len(start) > 10 and local(start) > now)):
-        return "開賣 " + start.replace("T", " "), start
     if start:
         return "已到公告開賣日；票況請查售票頁", None
     return value.get("note") or "展期已公告；開賣與預約資訊請查官方頁", None

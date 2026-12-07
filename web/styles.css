@@ -228,6 +228,8 @@ footer {
 
 .segmented button {
   min-width: 64px;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 30px;
   padding: 0 13px;
   border: 0;
@@ -554,7 +556,7 @@ footer a { text-underline-offset: 3px; }
   .tools { top: 56px; padding: 12px 0 11px; }
   .searchbox { height: 46px; }
   .viewbar { margin-top: 9px; gap: 8px; }
-  .segmented { max-width: calc(100% - 72px); overflow-x: auto; }
+  .segmented { max-width: calc(100% - 40px); overflow-x: auto; }
   .segmented button { min-width: 55px; padding: 0 9px; font-size: 13px; }
   .filter-button { padding: 0; }
   .filter-button span:not(.filter-count) { display: none; }

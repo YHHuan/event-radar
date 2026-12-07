@@ -422,6 +422,43 @@ try {
   if (!staleText.includes('待重新確認') || staleText.includes('早鳥截止')) throw new Error('stale booking presented as fresh urgency');
   await bookingPage.close();
 
+  // A March festival's December ticket launch must escape the 90-day event
+  // window, without changing the dates exported to the calendar.
+  const advanceEvent = { ...makeEvent('advance-sale', '音樂祭一般預售', 'music_festival', shifted(103), shifted(104)), score: 72,
+    registrationNote: '卡友、會員優先購資格不同；一般預售請查官方。',
+    booking: { status: 'announced', checked_on: todayTW, sale_start: `${shifted(2)}T12:00:00+08:00`,
+      sale_label: '一般預售開賣', url: 'https://example.com/tickets' } };
+  const advanceFixture = { ...fixture, today: todayTW, events: [
+    {...advanceEvent, id: 'generic-future', title: '之後的展覽', score: 99, booking: {}, registrationNote: ''},
+    advanceEvent,
+    {...advanceEvent, id: 'already-sold-out', booking: {...advanceEvent.booking, status: 'sold_out'}},
+    {...advanceEvent, id: 'registration-closed', booking: {...advanceEvent.booking, registration_end: shifted(-1)}},
+    {...advanceEvent, id: 'stale-sale', booking: {...advanceEvent.booking, checked_on: shifted(-8)}},
+  ] };
+  const advancePage = await pageForTest({viewport: {width: 390, height: 844}});
+  await advancePage.route('**/events.json', route => route.fulfill({json: advanceFixture}));
+  await advancePage.goto(base, {waitUntil: 'networkidle'});
+  if (await advancePage.locator('[data-id="advance-sale"]').count()) throw new Error('fixture must start beyond 90-day window');
+  await advancePage.locator('#views [data-view="advance"]').click();
+  if (new URL(advancePage.url()).searchParams.get('when') !== 'all') throw new Error('advance view kept 90-day event cutoff');
+  if (await advancePage.locator('.event-card').first().getAttribute('data-id') !== 'advance-sale') throw new Error('imminent general sale is not first');
+  if (await advancePage.locator('[data-id="already-sold-out"], [data-id="registration-closed"]').count()) throw new Error('closed booking recommended');
+  if (!(await advancePage.locator('[data-id="stale-sale"]').innerText()).includes('待重新確認')) throw new Error('stale sale has false urgency');
+  const advanceCard = advancePage.locator('[data-id="advance-sale"]');
+  if (!(await advanceCard.innerText()).includes('一般預售開賣')) throw new Error('general sale label missing');
+  await advanceCard.locator('[data-action="save"]').click();
+  const advanceDownload = advancePage.waitForEvent('download');
+  await advanceCard.locator('[data-action="calendar"]').click();
+  const advanceIcs = await readFile(await (await advanceDownload).path(), 'utf8');
+  if (!advanceIcs.includes(`DTSTART;VALUE=DATE:${shifted(103).replaceAll('-', '')}`)
+      || advanceIcs.includes(`DTSTART;VALUE=DATE:${shifted(2).replaceAll('-', '')}`)) throw new Error('ticket date replaced festival calendar date');
+  await advancePage.reload({waitUntil: 'networkidle'});
+  if (await advanceCard.locator('[data-action="save"]').getAttribute('aria-pressed') !== 'true') throw new Error('advance save did not survive reload');
+  const advanceSize = await advancePage.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+  if (advanceSize[0] > advanceSize[1] + 1) throw new Error('advance navigation overflows mobile viewport');
+  if (process.env.SCREENSHOT_DIR) await advancePage.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'advance-mobile.png'), fullPage: true});
+  await advancePage.close();
+
   const desktop = await checkViewport(1440, 1000, 'home-desktop');
   await desktop.close();
 

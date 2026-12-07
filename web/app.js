@@ -369,6 +369,25 @@ function matchesPeriod(perf) {
   return state.period === "day" ? hour < 18 : hour >= 18;
 }
 
+function advancePlanning(event) {
+  const b = event.booking || {};
+  const now = new Date();
+  const today = now.toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" });
+  const future = stamp => stamp && (stamp.length === 10 ? stamp >= today
+    : new Date(/[Zz]|[+-]\d\d:\d\d$/.test(stamp) ? stamp : `${stamp}+08:00`) >= now);
+  const closed = ["sold_out", "closed"].includes(b.status)
+    || (b.registration_end && !future(b.registration_end))
+    || /已截止|已額滿|售罄|售完|報名結束/.test(event.registrationNote || "");
+  const fresh = b.checked_on && b.checked_on <= today && (new Date(today) - new Date(b.checked_on)) <= 7 * 86400000;
+  const deadlines = [b.early_bird_end, b.registration_end, b.sale_start]
+    .filter(stamp => fresh && future(stamp)).sort();
+  const deadline = deadlines[0] || "";
+  const urgent = Boolean(deadline && new Date(deadline.slice(0, 10)) - new Date(today) <= 21 * 86400000);
+  const upcoming = eventPerformances(event).filter(p => (p.end || p.start).slice(0, 10) >= today);
+  const far = upcoming.length && upcoming.every(p => new Date(p.start.slice(0, 10)) - new Date(today) > 21 * 86400000);
+  return { eligible: !closed && event.score >= 60 && (far || urgent), urgent, deadline };
+}
+
 function filteredEvents() {
   const query = state.query.trim().toLocaleLowerCase("zh-Hant");
   const candidates = state.view === "saved"
@@ -381,11 +400,19 @@ function filteredEvents() {
     if ([...state.hidden].some((id) => hasEventId(event, id))) return false;
     if (state.view === "saved" && !state.saved.has(event.id)) return false;
     if (state.view === "for-you" && !["pick", "strong"].includes(event.tier)) return false;
+    if (state.view === "advance" && !advancePlanning(event).eligible) return false;
     if (!matchingPerformances(event).length) return false;
     if (state.lens !== "all" && !(event.lenses || []).some((lens) => lens.key === state.lens)) return false;
     return !query || queryBlob(event).includes(query);
   });
-  if (["all", "saved", "weekend"].includes(state.view) || ["date", "range"].includes(state.when)) {
+  if (state.view === "advance") {
+    result.sort((a, b) => {
+      const first = advancePlanning(a), second = advancePlanning(b);
+      return Number(second.urgent) - Number(first.urgent)
+        || (first.urgent ? first.deadline.localeCompare(second.deadline) : 0)
+        || b.score - a.score || matchingStart(a).localeCompare(matchingStart(b));
+    });
+  } else if (["all", "saved", "weekend"].includes(state.view) || ["date", "range"].includes(state.when)) {
     result.sort((a, b) => matchingStart(a).localeCompare(matchingStart(b)) || b.score - a.score);
   } else {
     const tier = { pick: 0, strong: 1, explore: 2 };
@@ -511,7 +538,7 @@ function makeCard(event) {
     const fresh = b.checked_on && b.checked_on <= today && (new Date(today) - new Date(b.checked_on)) <= 7 * 86400000;
     const future = stamp => stamp && (stamp.length === 10 ? stamp >= today
       : new Date(/[Zz]|[+-]\d\d:\d\d$/.test(stamp) ? stamp : `${stamp}+08:00`) >= new Date());
-    const deadlines = [[b.early_bird_end, "早鳥截止"], [b.registration_end, "報名截止"]]
+    const deadlines = [[b.early_bird_end, "早鳥截止"], [b.registration_end, "報名截止"], [b.sale_start, b.sale_label || "開賣"]]
       .filter(([stamp]) => future(stamp)).sort(([a], [c]) => a.localeCompare(c));
     const when = value => value.replace("T", " ").slice(0, 16);
     let text = b.note || "展期已公告；購票與預約請查官方頁";
@@ -519,7 +546,7 @@ function makeCard(event) {
     else if (b.status === "sold_out" || b.status === "closed") text = "已額滿或截止；請查主辦異動";
     else if (deadlines.length) text = `${deadlines[0][1]} ${when(deadlines[0][0])}`;
     else if (b.registration_end && !future(b.registration_end)) text = "公告報名期限已過；請查主辦異動";
-    else if (b.sale_start) text = future(b.sale_start) ? `開賣 ${when(b.sale_start)}` : "已到公告開賣日；票況請查售票頁";
+    else if (b.sale_start) text = "已到公告開賣日；票況請查售票頁";
     note.textContent = `${text}（核對 ${b.checked_on || "待確認"}）`;
     middle.append(note);
   }
@@ -570,6 +597,8 @@ function render() {
   el("load-more").textContent = `再顯示 ${Math.min(PAGE_SIZE, events.length - shown.length)} 個`;
   el("clear-search").hidden = !state.query;
   el("results-title").textContent = state.when === "all" ? "活動日程" : "近期活動";
+  if (state.view === "advance") el("results-title").textContent = "提早安排";
+  el("advance-note").hidden = state.view !== "advance";
   if (["date", "range"].includes(state.when) && !customDateError()) {
     el("results-title").textContent = state.when === "date" ? `${formatDate(state.dateFrom, false)} 的活動`
       : `${formatDate(state.dateFrom, false)} — ${formatDate(state.dateTo, false)}`;
@@ -632,7 +661,8 @@ function syncUrl() {
 function loadUrlState() {
   const params = new URLSearchParams(location.search);
   const view = params.get("view");
-  if (["for-you", "weekend", "all", "saved"].includes(view)) state.view = view;
+  if (["for-you", "advance", "weekend", "all", "saved"].includes(view)) state.view = view;
+  if (state.view === "advance") state.when = "all";
   const when = params.get("when");
   if (["7", "30", "90", "all", "date", "range"].includes(when)) state.when = when;
   state.dateFrom = params.get("date") || params.get("from") || "";
@@ -840,6 +870,7 @@ function bindEvents() {
     const button = event.target.closest("button[data-view]");
     if (!button) return;
     state.view = button.dataset.view;
+    if (state.view === "advance") state.when = "all";
     state.visible = PAGE_SIZE;
     render();
   });
