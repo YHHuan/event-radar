@@ -38,8 +38,23 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 const browser = await chromium.launch({ headless: true });
 const errors = [];
 
+async function pageForTest(options) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  // Poster hosts are outside this UI test. Exercise the image fallback without
+  // letting a stalled third-party image hold networkidle and fail the release.
+  await page.route('**/*', route => {
+    const request = route.request();
+    if (request.resourceType() === 'image' && new URL(request.url()).origin !== new URL(base).origin) {
+      return route.abort();
+    }
+    return route.fallback();
+  });
+  return page;
+}
+
 async function checkViewport(width, height, label) {
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await pageForTest({ viewport: { width, height } });
   page.on('pageerror', (error) => errors.push(`${label}: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().includes('Failed to load resource')) {
@@ -142,7 +157,7 @@ try {
 
   await mobile.close();
 
-  const imported = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const imported = await pageForTest({ viewport: { width: 390, height: 844 } });
   const importedUrl = new URL(sharedUrl);
   importedUrl.protocol = 'http:';
   importedUrl.hostname = '127.0.0.1';
@@ -155,7 +170,7 @@ try {
   if ((await imported.locator('#saved-count').textContent()) !== '1') throw new Error('saved count did not update after import');
   await imported.close();
 
-  const legacy = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const legacy = await pageForTest({ viewport: { width: 390, height: 844 } });
   await legacy.goto(base, { waitUntil: 'networkidle' });
   await legacy.evaluate((id) => {
     localStorage.clear();
@@ -176,7 +191,7 @@ try {
   if (reconciled.items?.[0]?.id !== savedId) throw new Error('changed event ID did not reconcile from its saved identity');
   await legacy.close();
 
-  const denied = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const denied = await pageForTest({ viewport: { width: 390, height: 844 } });
   await denied.addInitScript(() => {
     Storage.prototype.setItem = () => { throw new DOMException('denied', 'SecurityError'); };
   });
@@ -214,7 +229,7 @@ try {
       mode: 'manual', status: '人工追蹤', count: 0, note: '日期依廟方公告' },
     { id: 'unsafe', name: '不安全連結', url: 'javascript:alert(1)', lenses: ['folk'], mode: 'manual' },
   ];
-  const discovery = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const discovery = await pageForTest({ viewport: { width: 390, height: 844 } });
   discovery.on('pageerror', (error) => errors.push(`discovery: ${error.message}`));
   await discovery.route('**/events.json', (route) => route.fulfill({ json: fixture }));
   await discovery.goto(base, { waitUntil: 'networkidle' });
@@ -269,7 +284,7 @@ try {
 
   // Distinct races can share an organizer calendar. An expired favorite must
   // retain its own identity when another race remains at that URL.
-  const shared = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const shared = await pageForTest({ viewport: { width: 390, height: 844 } });
   const oldRace = { ...makeEvent('retired-race', '已收藏的跨夜接力', 'endurance', '2026-10-10', '2026-10-11'),
     url: 'https://example.com/calendar', sharedSourceUrl: true };
   fixture.events = [{ ...makeEvent('different-race', '另一場百公里超馬', 'endurance', '2026-11-20', '2026-11-21'),
@@ -299,7 +314,7 @@ try {
   const span = { ...makeEvent('test-span', '連續展覽', 'urban', '2026-10-29', '2026-11-02'),
     url: 'https://example.com/span' };
   const sessionFixture = { ...fixture, events: [series, neighbor, mixed, span] };
-  const dates = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const dates = await pageForTest({ viewport: { width: 390, height: 844 } });
   dates.on('pageerror', (error) => errors.push(`dates: ${error.message}`));
   await dates.route('**/events.json', (route) => route.fulfill({ json: sessionFixture }));
   await dates.goto(`${base}?view=all`, { waitUntil: 'networkidle' });
@@ -388,7 +403,7 @@ try {
   await dates.close();
 
   // Booking deadlines survive saves but cannot masquerade as freshly checked.
-  const bookingPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const bookingPage = await pageForTest({ viewport: { width: 390, height: 844 } });
   bookingPage.on('pageerror', (error) => errors.push(`booking: ${error.message}`));
   const todayTW = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' });
   const shifted = days => new Date(new Date(`${todayTW}T00:00:00Z`).getTime() + days * 86400000).toISOString().slice(0, 10);
@@ -409,6 +424,72 @@ try {
 
   const desktop = await checkViewport(1440, 1000, 'home-desktop');
   await desktop.close();
+
+  // Old daily exhibition IDs must converge in saves, hidden items and shared links.
+  const exhibitionId = 'cccccccccccccccc';
+  const exhibitionAliases = ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'];
+  const exhibitionFixture = structuredClone(fixture);
+  const currentExhibition = {
+    ...example, id: exhibitionId, aliases: exhibitionAliases,
+    title: '常設展覽去重驗證', city: '台中市', venue: '人類文化廳二樓',
+    url: 'https://example.com/museum/price', sharedSourceUrl: true,
+    firstStart: shifted(1), lastStart: shifted(1), lastEnd: shifted(60), dateOnly: true,
+    performances: [{start: shifted(1), end: shifted(60), venue: '人類文化廳二樓', city: '台中市'}],
+    performanceCount: 1, lenses: [{key: 'exhibition', label: '展覽美術'}],
+  };
+  exhibitionFixture.events = [currentExhibition];
+  const oldOther = {...currentExhibition, id: 'dddddddddddddddd', aliases: [],
+    title: '已下檔的另一個展覽', sharedSourceUrl: false};
+  const oldEdition = {...currentExhibition, id: 'eeeeeeeeeeeeeeee', aliases: [],
+    firstStart: shifted(-60), lastStart: shifted(-60), lastEnd: shifted(-30),
+    performances: [{start: shifted(-60), end: shifted(-30), venue: currentExhibition.venue}]};
+  const exhibitionPage = await pageForTest({viewport: {width: 390, height: 844}});
+  exhibitionPage.on('pageerror', error => errors.push(error.message));
+  await exhibitionPage.route('**/events.json', route => route.fulfill({json: exhibitionFixture}));
+  await exhibitionPage.addInitScript(({current, aliases, other, edition}) => {
+    if (localStorage.getItem('exhibition-seeded')) return;
+    localStorage.setItem('exhibition-seeded', '1');
+    localStorage.setItem('ake-event-radar:saved:v2', JSON.stringify({items: [
+      ...aliases.map(id => ({...current, id, aliases: []})), other, edition,
+    ]}));
+  }, {current: currentExhibition, aliases: exhibitionAliases, other: oldOther, edition: oldEdition});
+  await exhibitionPage.goto(`${base}?view=all&when=all&city=all`, {waitUntil: 'networkidle'});
+  const exhibitionSaved = await exhibitionPage.evaluate(() => JSON.parse(localStorage.getItem('ake-event-radar:saved:v2')).items);
+  if (exhibitionSaved.length !== 3 || !exhibitionSaved.some(e => e.id === exhibitionId)
+      || !exhibitionSaved.some(e => e.id === oldOther.id) || !exhibitionSaved.some(e => e.id === oldEdition.id)) {
+    throw new Error('exhibition aliases lost a save or replaced another exhibit/edition');
+  }
+  const exhibitionCard = exhibitionPage.locator(`.event-card[data-id="${exhibitionId}"]`);
+  if (await exhibitionCard.count() !== 1 || await exhibitionCard.locator('[data-action="save"]').getAttribute('aria-pressed') !== 'true') {
+    throw new Error('merged exhibition did not retain its saved state');
+  }
+  const exhibitionDownload = exhibitionPage.waitForEvent('download');
+  await exhibitionCard.locator('[data-action="calendar"]').click();
+  const exhibitionIcs = await readFile(await (await exhibitionDownload).path(), 'utf8');
+  if ((exhibitionIcs.match(/BEGIN:VEVENT/g) || []).length !== 1) throw new Error('exhibition exported rolling duplicate sessions');
+  await exhibitionPage.reload({waitUntil: 'networkidle'});
+  if (await exhibitionCard.count() !== 1) throw new Error('exhibition duplication returned on reload');
+
+  const legacyExhibition = await pageForTest();
+  await legacyExhibition.route('**/events.json', route => route.fulfill({json: exhibitionFixture}));
+  await legacyExhibition.addInitScript(id => {
+    localStorage.setItem('ake-event-radar:saved:v1', JSON.stringify([id]));
+    localStorage.setItem('ake-event-radar:hidden:v1', JSON.stringify([id]));
+  }, exhibitionAliases[0]);
+  await legacyExhibition.goto(`${base}?view=all&when=all&city=all`, {waitUntil: 'networkidle'});
+  if (await legacyExhibition.locator('.event-card').count()) throw new Error('old hidden exhibition alias reappeared');
+  await legacyExhibition.locator('#toggle-filters').click();
+  await legacyExhibition.locator('#restore-hidden').click();
+  if (await legacyExhibition.locator(`[data-id="${exhibitionId}"] [data-action="save"]`).getAttribute('aria-pressed') !== 'true') {
+    throw new Error('v1 exhibition favorite did not migrate through its alias');
+  }
+  const sharedExhibition = await pageForTest();
+  await sharedExhibition.route('**/events.json', route => route.fulfill({json: exhibitionFixture}));
+  await sharedExhibition.goto(`${base}?view=saved&when=all&favorites=${exhibitionAliases.join('.')}`, {waitUntil: 'networkidle'});
+  if (await sharedExhibition.locator('.event-card').count() !== 1
+      || await sharedExhibition.locator('.event-card').getAttribute('data-id') !== exhibitionId) {
+    throw new Error('old shared exhibition IDs did not import as one current favorite');
+  }
 
   const status = JSON.parse(await readFile(resolve(site, 'site-status.json'), 'utf8'));
   if (status.counts.count < 30 || Object.keys(status.counts.sources).length < 2) throw new Error('status health is too small');

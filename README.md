@@ -63,6 +63,16 @@ lists October 17, October 31 and November 14, 2026, each 15:00–17:00 (checked 
 No recurrence or missing dates are guessed from a span. Other prose-only schedules
 still require a verified correction or a source that publishes structured sessions.
 
+Long-running iCulture exhibitions sometimes move their first available date on
+every refresh while keeping the same official UID. These ranges now retain one
+event identity and use the latest published availability, rather than creating a
+new card each day. Legacy duplicates merge only when title, organizer, exact venue,
+description and overlapping exhibition ranges agree; separate editions and actual
+individual sessions remain distinct. Old IDs are retained for saved/hidden events
+and shared favorite links. A museum's general ticket page cannot identify which
+exhibition was saved. The range is availability from the source, not a verified
+opening date or a promise that the museum opens every day inside it.
+
 ### Discovery methodology (reusable)
 Most ticketing sites are JS-rendered, but two patterns cover almost everything:
 - **Structured feed / API** — e.g. the Ministry of Culture open-data JSON; KKTIX organizer `events.json`.
