@@ -388,7 +388,7 @@ function advancePlanning(event) {
   return { eligible: !closed && event.score >= 60 && (far || urgent), urgent, deadline };
 }
 
-function filteredEvents() {
+function filteredEvents(includeExplore = false) {
   const query = state.query.trim().toLocaleLowerCase("zh-Hant");
   const candidates = state.view === "saved"
     ? [...new Map([
@@ -399,7 +399,7 @@ function filteredEvents() {
   const result = candidates.filter((event) => {
     if ([...state.hidden].some((id) => hasEventId(event, id))) return false;
     if (state.view === "saved" && !state.saved.has(event.id)) return false;
-    if (state.view === "for-you" && !["pick", "strong"].includes(event.tier)) return false;
+    if (state.view === "for-you" && !includeExplore && !["pick", "strong"].includes(event.tier)) return false;
     if (state.view === "advance" && !advancePlanning(event).eligible) return false;
     if (!matchingPerformances(event).length) return false;
     if (state.lens !== "all" && !(event.lenses || []).some((lens) => lens.key === state.lens)) return false;
@@ -419,6 +419,28 @@ function filteredEvents() {
     result.sort((a, b) => (tier[a.tier] - tier[b.tier]) || b.score - a.score || matchingStart(a).localeCompare(matchingStart(b)));
   }
   return result;
+}
+
+function withExploration(events) {
+  if (state.view !== "for-you" || !events.length) return events;
+  const main = events.slice(0, 4);
+  const lenses = new Set(main.flatMap(event => (event.lenses || []).map(lens => lens.key)));
+  const organizers = new Set(main.map(event => event.organizer || event.title));
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Taipei" });
+  const candidate = filteredEvents(true).find(event => {
+    const b = event.booking || {};
+    const end = b.registration_end;
+    const closed = ["closed", "sold_out"].includes(b.status)
+      || /已截止|已額滿|售罄|售完|報名結束/.test(event.registrationNote || "")
+      || (end && (end.length === 10 ? end < today : new Date(/[Zz]|[+-]\d\d:\d\d$/.test(end) ? end : `${end}+08:00`) < new Date()));
+    return event.score >= 60 && !closed && !main.includes(event) && !state.saved.has(event.id)
+      && !organizers.has(event.organizer || event.title)
+      && (event.lenses || []).some(lens => !lenses.has(lens.key));
+  });
+  if (!candidate) return events;
+  const lens = candidate.lenses.find(item => !lenses.has(item.key));
+  const discovery = { ...candidate, explorationReason: `這次換個方向：${lens.label || lens.key}。與前面的推薦不同類型，看看有沒有意外的興趣。` };
+  return [...main, discovery, ...events.slice(4).filter(event => event.id !== candidate.id)];
 }
 
 function makeCard(event) {
@@ -520,6 +542,13 @@ function makeCard(event) {
   }
 
   const middle = document.createElement("div");
+  if (event.explorationReason) {
+    card.dataset.exploration = "true";
+    const discovery = document.createElement("p");
+    discovery.className = "event-card__notice";
+    discovery.textContent = "換個方向看看 · " + event.explorationReason;
+    middle.append(discovery);
+  }
   const reason = document.createElement("p");
   reason.className = "event-card__reason";
   reason.textContent = event.reason;
@@ -588,7 +617,7 @@ function makeCard(event) {
 }
 
 function render() {
-  const events = filteredEvents();
+  const events = withExploration(filteredEvents());
   const shown = events.slice(0, state.visible);
   list.replaceChildren(...shown.map(makeCard));
   el("result-count").textContent = `${events.length} 個結果`;

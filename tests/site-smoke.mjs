@@ -459,6 +459,30 @@ try {
   if (process.env.SCREENSHOT_DIR) await advancePage.screenshot({path: resolve(process.env.SCREENSHOT_DIR, 'advance-mobile.png'), fullPage: true});
   await advancePage.close();
 
+  const explorePage = await pageForTest({viewport: {width: 390, height: 844}});
+  explorePage.on('pageerror', error => errors.push(error.message));
+  const exploreFixture = structuredClone(fixture);
+  const discoveryEvent = (id, lens, tier, score) => ({...example, id, title: id, organizer: id,
+    url: `https://example.com/${id}`, tier, score, lenses: [{key: lens, label: lens}],
+    firstStart: shifted(1), lastStart: shifted(1), lastEnd: shifted(1), booking: {}, registrationNote: '',
+    performances: [{start: shifted(1), end: shifted(1), city: '台北市', venue: '測試場館'}]});
+  exploreFixture.events = [0, 1, 2, 3].map(i => discoveryEvent(`main-${i}`, 'film', 'pick', 90 - i));
+  exploreFixture.events.push(discoveryEvent('discovery-new', 'nature', 'explore', 65),
+    {...discoveryEvent('discovery-closed', 'nature', 'explore', 69), booking: {status: 'sold_out'}});
+  await explorePage.route('**/events.json', route => route.fulfill({json: exploreFixture}));
+  await explorePage.goto(base, {waitUntil: 'networkidle'});
+  const discoveryCard = explorePage.locator('[data-exploration="true"]');
+  if (await discoveryCard.count() !== 1 || await discoveryCard.getAttribute('data-id') !== 'discovery-new') throw new Error('discovery slot missing or closed event selected');
+  if (!(await discoveryCard.innerText()).includes('換個方向看看')) throw new Error('discovery reason missing');
+  const orderedIds = await explorePage.locator('.event-card').evaluateAll(cards => cards.map(card => card.dataset.id));
+  if (orderedIds.join(',') !== 'main-0,main-1,main-2,main-3,discovery-new') throw new Error('discovery displaced or duplicated main recommendations');
+  await discoveryCard.locator('[data-action="hide"]').click();
+  await explorePage.reload({waitUntil: 'networkidle'});
+  if (await discoveryCard.count()) throw new Error('hidden discovery returned or replaced with sold-out event');
+  await explorePage.locator('#views [data-view="all"]').click();
+  if (await discoveryCard.count()) throw new Error('discovery leaked into ordinary search view');
+  await explorePage.close();
+
   const desktop = await checkViewport(1440, 1000, 'home-desktop');
   await desktop.close();
 
