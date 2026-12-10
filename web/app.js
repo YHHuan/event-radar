@@ -435,10 +435,10 @@ function withExploration(events) {
       || (end && (end.length === 10 ? end < today : new Date(/[Zz]|[+-]\d\d:\d\d$/.test(end) ? end : `${end}+08:00`) < new Date()));
     return event.score >= 60 && !closed && !main.includes(event) && !state.saved.has(event.id)
       && !organizers.has(event.organizer || event.title)
-      && (event.lenses || []).some(lens => !lenses.has(lens.key));
+      && event.lenses?.[0] && !lenses.has(event.lenses[0].key);
   });
   if (!candidate) return events;
-  const lens = candidate.lenses.find(item => !lenses.has(item.key));
+  const lens = candidate.lenses[0];
   const discovery = { ...candidate, explorationReason: `這次換個方向：${lens.label || lens.key}。與前面的推薦不同類型，看看有沒有意外的興趣。` };
   return [...main, discovery, ...events.slice(4).filter(event => event.id !== candidate.id)];
 }

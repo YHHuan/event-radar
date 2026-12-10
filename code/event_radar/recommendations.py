@@ -83,7 +83,9 @@ def select(events, *, today, near_days=21, near_n=4, advance_n=3, hidden=(), now
     lenses = {lens["key"] for r in chosen for lens in r.get("lenses", [])}
     explore = []
     for row in upcoming:
-        fresh_lenses = [lens for lens in row.get("lenses", []) if lens["key"] not in lenses]
+        # Secondary tags (e.g. movie music at a violin concert) cannot turn a
+        # familiar event into a supposedly different category.
+        fresh_lenses = [lens for lens in row.get("lenses", [])[:1] if lens["key"] not in lenses]
         info = row.get("booking") or {}
         if (row["id"] in seen or row["score"] < 60 or row["preferenceMatch"] or not fresh_lenses
                 or (row.get("organizer") or row["title"]) in organizers
