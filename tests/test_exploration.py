@@ -22,7 +22,7 @@ class ExplorationTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in result["near"]], ["main"])
         self.assertEqual([r["id"] for r in result["advance"]], ["deadline"])
         self.assertEqual([r["id"] for r in result["explore"]], ["new"])
-        self.assertIn("nature", result["explore"][0]["explorationReason"])
+        self.assertIn("意外的興趣", result["explore"][0]["explorationReason"])
 
     def test_never_fills_slot_with_hidden_closed_low_quality_or_same_organizer(self):
         rows = [event("main"), event("hidden", "nature", 65), event("low", "nature", 20),
@@ -42,6 +42,13 @@ class ExplorationTests(unittest.TestCase):
         concert = event("violin", "music", 65, lenses=[{"key": "music"}, {"key": "film"}])
         result = self.plan([event("main", "music"), concert])
         self.assertEqual(result["explore"], [])
+
+    def test_topic_tag_is_not_asserted_as_the_verified_event_form(self):
+        exhibit = event("水下文物展", "theatre_dance", 65,
+                        lenses=[{"key": "theatre_dance", "label": "劇場舞蹈"}, {"key": "exhibition"}])
+        result = self.plan([event("main"), exhibit])["explore"][0]
+        self.assertEqual(result["title"], "水下文物展")
+        self.assertNotIn("劇場舞蹈", result["explorationReason"])
 
 
 if __name__ == "__main__":

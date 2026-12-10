@@ -438,8 +438,7 @@ function withExploration(events) {
       && event.lenses?.[0] && !lenses.has(event.lenses[0].key);
   });
   if (!candidate) return events;
-  const lens = candidate.lenses[0];
-  const discovery = { ...candidate, explorationReason: `這次換個方向：${lens.label || lens.key}。與前面的推薦不同類型，看看有沒有意外的興趣。` };
+  const discovery = { ...candidate, explorationReason: "多留一個不同的選擇，看看有沒有意外的興趣。" };
   return [...main, discovery, ...events.slice(4).filter(event => event.id !== candidate.id)];
 }
 

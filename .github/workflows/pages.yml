@@ -6,6 +6,11 @@ on:
     # so one independent public refresh per day is sufficient.
     - cron: '20 2 * * *'
   workflow_dispatch:
+    inputs:
+      rebuild_only:
+        description: 'Rebuild UI from the existing public database; still run health and browser checks'
+        type: boolean
+        default: false
 
 concurrency:
   group: event-radar-pages
@@ -32,12 +37,19 @@ jobs:
           cache: npm
 
       - name: Restore the previous public event database
+        id: event_data
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: data/events.db
           key: event-radar-data-${{ github.run_id }}
           restore-keys: |
             event-radar-data-
+
+      - name: Require existing data for a UI-only rebuild
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_only && steps.event_data.outputs.cache-matched-key == '' }}
+        run: |
+          echo '::error::No previous event database; use a full refresh.'
+          exit 1
 
       - name: Install deterministic build dependencies
         run: |
@@ -48,6 +60,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Refresh public sources
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.rebuild_only }}
         env:
           PYTHONPATH: code
         run: .venv/bin/python -m event_radar.pipeline
