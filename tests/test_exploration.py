@@ -38,6 +38,11 @@ class ExplorationTests(unittest.TestCase):
         result = self.plan([event("nature-main", score=99), event("nature", "nature", 65)], interests=["nature"])
         self.assertEqual(result["explore"], [])
 
+    def test_secondary_keyword_is_not_a_new_direction(self):
+        concert = event("violin", "music", 65, lenses=[{"key": "music"}, {"key": "film"}])
+        result = self.plan([event("main", "music"), concert])
+        self.assertEqual(result["explore"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

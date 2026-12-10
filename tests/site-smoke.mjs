@@ -468,6 +468,7 @@ try {
     performances: [{start: shifted(1), end: shifted(1), city: '台北市', venue: '測試場館'}]});
   exploreFixture.events = [0, 1, 2, 3].map(i => discoveryEvent(`main-${i}`, 'film', 'pick', 90 - i));
   exploreFixture.events.push(discoveryEvent('discovery-new', 'nature', 'explore', 65),
+    {...discoveryEvent('secondary-tag', 'film', 'explore', 70), lenses: [{key: 'film'}, {key: 'nature'}]},
     {...discoveryEvent('discovery-closed', 'nature', 'explore', 69), booking: {status: 'sold_out'}});
   await explorePage.route('**/events.json', route => route.fulfill({json: exploreFixture}));
   await explorePage.goto(base, {waitUntil: 'networkidle'});
