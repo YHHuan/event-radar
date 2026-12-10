@@ -93,8 +93,8 @@ def select(events, *, today, near_days=21, near_n=4, advance_n=3, hidden=(), now
                 or re.search(r"已截止|已額滿|售罄|售完|報名結束", row.get("registrationNote", ""))
                 or (info.get("registration_end") and not booking.action(info, today, now=now)[0])):
             continue
-        label = fresh_lenses[0].get("label") or fresh_lenses[0]["key"]
-        explore = [{**row, "explorationReason": "這次換個方向：" + label + "。與本次主要推薦不同類型，看看有沒有意外的興趣。"}]
+        # Topic tags are discovery hints, not verified descriptions of the form.
+        explore = [{**row, "explorationReason": "多留一個不同的選擇，看看有沒有意外的興趣。"}]
         break
     return {"near": near, "advance": advance, "explore": explore}
 
