@@ -75,7 +75,26 @@ def select(events, *, today, near_days=21, near_n=4, advance_n=3, hidden=(), now
         opened = date.fromisoformat(row["firstStart"][:10]).toordinal()
         return not row["preferenceMatch"], -row["score"], next_day, -opened
     upcoming = sorted((e for e in upcoming if e["id"] not in ids), key=order)
-    return {"near": diverse(upcoming, max(0, near_n)), "advance": advance}
+    near = diverse(upcoming, max(0, near_n))
+    # Add a distinct direction without displacing the existing ticket deadlines.
+    chosen = near + advance
+    seen = {r["id"] for r in chosen}
+    organizers = {r.get("organizer") or r["title"] for r in chosen}
+    lenses = {lens["key"] for r in chosen for lens in r.get("lenses", [])}
+    explore = []
+    for row in upcoming:
+        fresh_lenses = [lens for lens in row.get("lenses", []) if lens["key"] not in lenses]
+        info = row.get("booking") or {}
+        if (row["id"] in seen or row["score"] < 60 or row["preferenceMatch"] or not fresh_lenses
+                or (row.get("organizer") or row["title"]) in organizers
+                or info.get("status") in {"closed", "sold_out"}
+                or re.search(r"已截止|已額滿|售罄|售完|報名結束", row.get("registrationNote", ""))
+                or (info.get("registration_end") and not booking.action(info, today, now=now)[0])):
+            continue
+        label = fresh_lenses[0].get("label") or fresh_lenses[0]["key"]
+        explore = [{**row, "explorationReason": "這次換個方向：" + label + "。與本次主要推薦不同類型，看看有沒有意外的興趣。"}]
+        break
+    return {"near": near, "advance": advance, "explore": explore}
 
 
 def plan(*, today=None, near_days=21, near_n=4, advance_n=3, interests=()):
