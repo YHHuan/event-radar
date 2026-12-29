@@ -616,7 +616,8 @@ function makeCard(event) {
 }
 
 function render() {
-  const events = withExploration(filteredEvents());
+  // A typed search should find listings outside the home recommendations.
+  const events = state.query.trim() ? filteredEvents(true) : withExploration(filteredEvents());
   const shown = events.slice(0, state.visible);
   list.replaceChildren(...shown.map(makeCard));
   el("result-count").textContent = `${events.length} 個結果`;

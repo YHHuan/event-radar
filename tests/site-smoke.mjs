@@ -215,7 +215,8 @@ try {
   fixture.today = '2026-10-05';
   fixture.events = [
     makeEvent('test-music', '海邊音樂祭', 'music_festival', '2026-10-09T12:00:00', '2026-10-11T21:00:00'),
-    makeEvent('test-folk', '進行中的媽祖遶境', 'folk', '2026-10-03', '2026-10-11'),
+    { ...makeEvent('test-folk', '進行中的媽祖遶境', 'folk', '2026-10-03', '2026-10-11'),
+      tier: 'explore', score: 40 },
     makeEvent('test-race', '明年的特色三鐵', 'endurance', '2027-04-24', '2027-04-25'),
   ];
   fixture.watchlist = [{ id: 'test-annual', title: '鹽水蜂炮', lens: 'folk', city: '台南市',
@@ -235,14 +236,21 @@ try {
   await discovery.goto(base, { waitUntil: 'networkidle' });
   // Exact filtering and no-result behavior use fixed-date data, so removing an
   // expired public listing cannot disable these assertions or block publishing.
+  const outsidePicks = discovery.locator('.event-card[data-id="test-folk"]');
+  if (await outsidePicks.count()) throw new Error('fixture unexpectedly appears in recommendations');
   await discovery.locator('#search').fill('媽祖遶境');
   if (await discovery.locator('.event-card').count() !== 1
     || await discovery.locator('.event-card').getAttribute('data-id') !== 'test-folk') {
     throw new Error('fixture search did not narrow to the matching event');
   }
+  await discovery.reload({ waitUntil: 'networkidle' });
+  if (await outsidePicks.count() !== 1) throw new Error('shared query lost a match outside recommendations');
+  await discovery.locator('#search').fill('明年的特色三鐵');
+  if (await discovery.locator('.event-card').count()) throw new Error('search ignored the selected date window');
   await discovery.locator('#search').fill('不存在的測試活動');
   if (await discovery.locator('.event-card').count() !== 0) throw new Error('unmatched search returned events');
   await discovery.locator('#clear-search').click();
+  if (await outsidePicks.count()) throw new Error('clearing search did not restore recommendations');
   await discovery.locator('#source-title').click();
   if (await discovery.locator('#source-items article').count() !== 3) throw new Error('source directory lost entries or accepted an unsafe URL');
   if (!(await discovery.locator('#source-items').textContent()).includes('更新失敗')) throw new Error('source failure was hidden');
