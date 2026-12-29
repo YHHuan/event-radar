@@ -39,9 +39,12 @@ class _PageParser(HTMLParser):
         self.text_chunks: list[str] = []
         self._href_stack: list[str | None] = []
         self._link_text: list[str] = []
+        self._skip = False
         self.meta: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("script", "style"):
+            self._skip = True
         attr = dict(attrs)
         if tag == "a":
             self._href_stack.append(attr.get("href"))
@@ -53,6 +56,8 @@ class _PageParser(HTMLParser):
                 self.meta[key] = content
 
     def handle_endtag(self, tag: str) -> None:
+        if tag in ("script", "style"):
+            self._skip = False
         if tag == "a" and self._href_stack:
             href = self._href_stack.pop()
             text = clean_text(" ".join(self._link_text))
@@ -61,6 +66,8 @@ class _PageParser(HTMLParser):
             self._link_text = []
 
     def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
         text = clean_text(unescape(data))
         if not text:
             return

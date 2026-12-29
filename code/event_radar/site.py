@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import booking, db
+from . import booking, db, opentix_listings
 from .config import PROJECT_ROOT, taste
 from .exhibitions import descriptor as exhibition_descriptor
 from .highlights import public_watchlist, selected_events
@@ -43,7 +43,7 @@ def _safe_url(value: str | None) -> str:
 
 def _price(value: str | None) -> str:
     text = " ".join((value or "").split())
-    if not text or len(text) > 90:
+    if not text or len(text) > 90 or re.search(r'"\s*:\s*"|https?://', text):
         return ""
     return text
 
@@ -163,6 +163,11 @@ def snapshot(*, today: date | None = None, horizon_days: int = 120, max_events: 
         exhibition = exhibition_descriptor(event)
         dedupe = (("exhibition", event.get("dedupe_key")) if exhibition else
                   ("".join(title.casefold().split()), first["start"][:10], city))
+        # Different programs can share a title and opening date. Keep each
+        # program until its detailed performances and saved IDs are reconciled.
+        program = opentix_listings.program_id(public_url)
+        if program:
+            dedupe = ("opentix", program, event.get("dedupe_key") or str(event["event_id"]))
         if dedupe in seen:
             continue
         seen.add(dedupe)
@@ -216,6 +221,7 @@ def snapshot(*, today: date | None = None, horizon_days: int = 120, max_events: 
             }
         )
 
+    prepared = opentix_listings.consolidate(prepared)
     # Reserve space for the bounded reviewed catalog even on busy concert weeks.
     prepared.sort(key=lambda event: (event["id"] not in priority_ids, -event["score"], event["firstStart"], event["title"]))
     prepared = prepared[:max_events]

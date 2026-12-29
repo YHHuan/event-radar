@@ -83,18 +83,18 @@ def _cfg() -> dict:
 def collect() -> list[dict]:
     if not _cfg().get("enabled"):
         return []
-    try:
-        r = requests.get(f"{BASE}/activity", headers=HEADERS, timeout=TIMEOUT)
-        r.raise_for_status()
-    except Exception as e:  # noqa: BLE001
-        print(f"  [tixcraft] listing FAIL: {e}")
-        return []
+    # Let the per-source pipeline record transport failures separately from an empty list.
+    r = requests.get(f"{BASE}/activity", headers=HEADERS, timeout=TIMEOUT)
+    r.raise_for_status()
+    blocks = _BLOCK_RE.findall(r.text)
+    if not blocks:
+        raise ValueError("no recognizable activity listings")
 
     today = date.today()
     horizon = today + timedelta(days=90)
     by_key: dict[tuple, dict] = {}  # (base_title, day) -> event;變體合併卡別到同一筆
 
-    for block in _BLOCK_RE.findall(r.text):
+    for block in blocks:
         dm = _DETAIL_RE.search(block)
         tm = _TITLE_RE.search(block)
         if not dm or not tm:
