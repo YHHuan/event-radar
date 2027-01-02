@@ -11,7 +11,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from . import db
+from . import db, completeness
 from .config import load_yaml
 
 SCHEMA = """CREATE TABLE IF NOT EXISTS discovery_snapshots (
@@ -24,6 +24,10 @@ def record_result(source_id: str, events: list[dict] | None, *, now: datetime | 
     stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     with db.connect() as conn:
         conn.execute(SCHEMA)
+        old = conn.execute("SELECT succeeded_at, events_json FROM discovery_snapshots WHERE source_id=?",
+                           (source_id,)).fetchone()
+        seed = (old[0], completeness.histogram(json.loads(old[1]))) if old and old[0] else None
+        completeness.observe(conn, source_id, events, datetime.fromisoformat(stamp), seed=seed)
         conn.execute("""INSERT INTO discovery_snapshots
             (source_id, checked_at, succeeded_at, status, events_json) VALUES (?,?,?,?,?)
             ON CONFLICT(source_id) DO UPDATE SET checked_at=excluded.checked_at,

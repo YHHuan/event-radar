@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import booking, db, opentix_listings
+from . import booking, completeness, db, opentix_listings
 from .config import PROJECT_ROOT, taste
 from .exhibitions import descriptor as exhibition_descriptor
 from .highlights import public_watchlist, selected_events
@@ -282,6 +282,7 @@ def build(output: Path = DEFAULT_OUTPUT) -> dict:
         "tasteRevision": data["tasteRevision"],
         "counts": data["meta"],
         "sourceNetwork": data["sourceNetwork"],
+        "completeness": completeness.report(),
         "coverage": {
             "firstDate": min((event["firstStart"][:10] for event in data["events"]), default=""),
             "lastDate": max((event["lastEnd"][:10] for event in data["events"]), default=""),
@@ -308,6 +309,9 @@ def check(output: Path = DEFAULT_OUTPUT, *, min_events: int = 30, min_sources: i
         raise RuntimeError(f"public snapshot has too few sources: {len(sources)} < {min_sources}")
     if not status.get("coverage", {}).get("lastDate"):
         raise RuntimeError("public snapshot has no future coverage")
+    for finding in status.get("completeness", {}).get("warnings", []):
+        print(f"::warning title=活動來源完整度::{finding['source']} {finding['kind']} "
+              f"({finding.get('count')} / {finding.get('expected')})")
     return status
 
 

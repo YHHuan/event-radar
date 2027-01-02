@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 
-from . import db
+from . import completeness, db
 from .collectors import COLLECTORS
 from .dedupe import dedupe_key, perf_key
 from .rules import score_event
@@ -17,6 +18,7 @@ def run(only: list[str] | None = None) -> dict:
     for name, fn in COLLECTORS.items():
         if only and name not in only:
             continue
+        evs = None
         try:
             evs = fn()
             raw.extend(evs)
@@ -24,6 +26,12 @@ def run(only: list[str] | None = None) -> dict:
         except Exception as e:  # noqa: BLE001
             print(f"[{name}] ERROR: {e}")
             stats["errors"].append(f"{name}: {e}")
+        # Discovery reports individual publishers before any cached fallback.
+        if name not in ("curated", "discovery") or evs is None:
+            with db.connect() as conn:
+                completeness.observe(conn, name, evs, datetime.now(timezone.utc))
+        else:
+            completeness.clear_error(name)
     stats["collected"] = len(raw)
 
     with db.connect() as conn:
